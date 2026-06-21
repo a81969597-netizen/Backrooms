@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta
+    name="viewport"
+    content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+  />
+  <meta name="theme-color" content="#c9b87a" />
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <title>The Backrooms — Level 0</title>
+
+  <link rel="stylesheet" href="./style.css" />
+
+  <script async src="https://unpkg.com/es-module-shims@1.10.0/dist/es-module-shims.js"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="app">
+    <div id="startOverlay" role="button" aria-label="Start game">
+      <div class="panel">
+        <div class="title">The Backrooms — Level 0</div>
+        <div class="subtitle">Tap to enter. Left side: move. Right side: look.</div>
+      </div>
+    </div>
+
+    <div id="hud">
+      <div id="hint">Tap to unlock audio</div>
+    </div>
+
+    <div id="joystickBase" aria-hidden="true">
+      <div id="joystickStick"></div>
+    </div>
+
+    <div id="overlay">
+      <canvas id="noise"></canvas>
+      <div id="scanlines"></div>
+      <div id="vignette"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
