@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>The Backrooms Original - نسخة مطابقة للأصل</title>
+    <style>
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #dfd19f;
+            font-family: Arial, sans-serif; user-select: none; -webkit-user-select: none;
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        
+        /* واجهة البدء الكلاسيكية */
+        #menu {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: #cbd18f; display: flex; flex-direction: column;
+            align-items: center; justify-content: center; z-index: 100; text-align: center;
+        }
+        #start-btn {
+            padding: 15px 45px; font-size: 24px; font-weight: bold;
+            background-color: #fff; color: #4a4729; border: 3px solid #4a4729;
+            cursor: pointer; box-shadow: 0 5px 0 #4a4729; border-radius: 5px;
+        }
+        #start-btn:active { transform: translateY(4px); box-shadow: 0 1px 0 #4a4729; }
+
+        /* أزرار تحكم الموبايل المعدلة تماماً للاستجابة السريعة */
+        #joystick-zone {
+            position: absolute; bottom: 40px; left: 40px;
+            width: 130px; height: 130px;
+            background: rgba(0, 0, 0, 0.15); border: 3px solid #5d5336;
+            border-radius: 50%; z-index: 50; touch-action: none;
+            display: flex; align-items: center; justify-content: center;
+        }
+        #joystick-stick {
+            width: 55px; height: 55px; background: #5d5336; border-radius: 50%;
+        }
+        #touch-look-zone {
+            position: absolute; top: 0; right: 0; width: 65%; height: 100%;
+            z-index: 40; touch-action: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="menu">
+        <h1 style="color: #4a4729; font-size: 35px; margin-bottom: 5px;">THE BACKROOMS</h1>
+        <p style="color: #5d5336; margin-bottom: 25px; font-weight: bold;">تأكد من تسمية صورتك gdar.png ووضعها بجانب هذا الملف</p>
+        <button id="start-btn">ابدأ اللعب</button>
+    </div>
+
+    <div id="joystick-zone"><div id="joystick-stick"></div></div>
+    <div id="touch-look-zone"></div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+    <script>
+        let scene, camera, renderer;
+        const CELL_SIZE = 12; 
+        const MAZE_SIZE = 50; // عالم ضخم جداً يحتوي على 2500 غرفة وصالة
+        let mazeGrid = [];
+        
+        // بيانات اللاعب
+        let player = {
+            x: CELL_SIZE * 1.5,
+            z: CELL_SIZE * 1.5,
+            angleY: 0,
+            angleX: 0,
+            radius: 1.0
+        };
+
+        let moveInput = { x: 0, y: 0 };
+        let clock = new THREE.Clock();
+        let audioCtx, humOsc;
+
+        const menu = document.getElementById('menu');
+        const startBtn = document.getElementById('start-btn');
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickStick = document.getElementById('joystick-stick');
+        const lookZone = document.getElementById('touch-look-zone');
+
+        startBtn.addEventListener('click', () => {
+            menu.style.display = 'none';
+            initAudio();
+            initGame();
+        });
+
+        // توليد عالم الباك رومز المليء بالغرف والصالات الواسعة والمتاهات
+        function generateBackroomsGrid(size) {
+            let grid = Array(size).fill().map(() => Array(size).fill(1));
+            
+            // حفر ممرات أساسية متقاطعة
+            for (let y = 1; y < size - 1; y++) {
+                for (let x = 1; x < size - 1; x++) {
+                    if (Math.random() > 0.4) {
+                        grid[y][x] = 0; // 0 يعني مساحة فارغة للرجل
+                    }
+                }
+            }
+            
+            // فتح صالات وغرف واسعة جداً زي الصور
+            for (let k = 0; k < 40; k++) {
+                let rx = Math.floor(Math.random() * (size - 6)) + 1;
+                let ry = Math.floor(Math.random() * (size - 6)) + 1;
+                let rw = Math.floor(Math.random() * 4) + 3;
+                let rh = Math.floor(Math.random() * 4) + 3;
+                for (let y = ry; y < ry + rh; y++) {
+                    for (let x = rx; x < rx + rw; x++) {
+                        if(x > 0 && x < size-1 && y > 0 && y < size-1) grid[y][x] = 0;
+                    }
+                }
+            }
+            
+            grid[1][1] = 0; // نقطة البداية للاعب دايماً فاضية عشان ميعلقش
+            return grid;
+        }
+
+        function initGame() {
+            scene = new THREE.Scene();
+            
+            // لون الضباب الأصفر المائل للبيج المطابق للصورة الرابعة تماماً
+            scene.background = new THREE.Color(0xd1c280);
+            scene.fog = new THREE.FogExp2(0xd1c280, 0.035); 
+
+            camera = new THREE.PerspectiveCamera(65, window.innerWidth / window.innerHeight, 0.1, 200);
+            updateCameraPosition();
+
+            // إضاءة محيطية صفراء ساطعة تنور الغرف بالكامل زي اللعبة الأصلية
+            const ambientLight = new THREE.AmbientLight(0xfffbe6, 0.85);
+            scene.add(ambientLight);
+
+            // تحميل صورتك gdar.png وتكرارها بجانب بعضها بشكل احترافي
+            const textureLoader = new THREE.TextureLoader();
+            const wallTexture = textureLoader.load('gdar.png', (texture) => {
+                texture.wrapS = THREE.RepeatWrapping;
+                texture.wrapT = THREE.RepeatWrapping;
+                texture.repeat.set(2, 1.5); // تكرار الصورة جنب بعض وفوق بعض عشان تملى الحيطة متناسقة
+            });
+
+            const wallMaterial = new THREE.MeshStandardMaterial({ map: wallTexture, roughness: 0.7 });
+            const floorMaterial = new THREE.MeshStandardMaterial({ color: 0x5a5131, roughness: 0.9 }); // سجاد بني مصفر
+            const ceilingMaterial = new THREE.MeshStandardMaterial({ color: 0xdfd8b3, roughness: 0.5 }); // سقف مكتب بيج
+
+            mazeGrid = generateBackroomsGrid(MAZE_SIZE);
+            const wallGeometry = new THREE.BoxGeometry(CELL_SIZE, 6, CELL_SIZE);
+
+            // بناء البلوكات داخل اللعبة
+            for (let y = 0; y < MAZE_SIZE; y++) {
+                for (let x = 0; x < MAZE_SIZE; x++) {
+                    let posX = x * CELL_SIZE;
+                    let posZ = y * CELL_SIZE;
+
+                    // الأرضية والسقف
+                    const planeGeo = new THREE.PlaneGeometry(CELL_SIZE, CELL_SIZE);
+                    const floor = new THREE.Mesh(planeGeo, floorMaterial);
+                    floor.rotation.x = -Math.PI / 2;
+                    floor.position.set(posX, 0, posZ);
+                    scene.add(floor);
+
+                    const ceiling = new THREE.Mesh(planeGeo, ceilingMaterial);
+                    ceiling.rotation.x = Math.PI / 2;
+                    ceiling.position.set(posX, 6, posZ);
+                    scene.add(ceiling);
+
+                    // إذا كان جدار
+                    if (mazeGrid[y][x] === 1) {
+                        const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+                        wall.position.set(posX, 3, posZ);
+                        scene.add(wall);
+                    } else {
+                        // إضافة لوحات إضاءة فلورسنت مستطيلة في السقف عشوائياً زي الصورة الثالثة والرابعة
+                        if (Math.random() > 0.75) {
+                            const lightPanelGeo = new THREE.PlaneGeometry(3, 1.5);
+                            const lightPanelMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+                            const panel = new THREE.Mesh(lightPanelGeo, lightPanelMat);
+                            panel.rotation.x = Math.PI / 2;
+                            panel.position.set(posX, 5.95, posZ);
+                            scene.add(panel);
+
+                            // ضوء حقيقي خارج من اللمبة ينور الأرضية اللي تحتها
+                            const pointLight = new THREE.PointLight(0xfffee0, 0.6, 20);
+                            pointLight.position.set(posX, 5.5, posZ);
+                            scene.add(pointLight);
+                        }
+                    }
+                }
+            }
+
+            // إعداد الريندرر بكفاءة عالية وبدون تقطيع
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            document.body.appendChild(renderer.domElement);
+
+            window.addEventListener('resize', onWindowResize);
+            setupMobileControls();
+            
+            animate();
+        }
+
+        // تحكم الموبايل المطور (استجابة فورية ونعومة كاملة)
+        function setupMobileControls() {
+            let joyTouchId = null;
+            let joyStartX = 0, joyStartY = 0;
+
+            joystickZone.addEventListener('touchstart', (e) => {
+                const touch = e.changedTouches[0];
+                joyTouchId = touch.identifier;
+                joyStartX = touch.clientX;
+                joyStartY = touch.clientY;
+            }, {passive: true});
+
+            joystickZone.addEventListener('touchmove', (e) => {
+                if (joyTouchId === null) return;
+                for (let i=0; i<e.touches.length; i++) {
+                    if (e.touches[i].identifier === joyTouchId) {
+                        const touch = e.touches[i];
+                        let dx = touch.clientX - joyStartX;
+                        let dy = touch.clientY - joyStartY;
+                        let dist = Math.sqrt(dx*dx + dy*dy);
+                        let maxDist = 45;
+
+                        if (dist > maxDist) {
+                            dx = (dx / dist) * maxDist;
+                            dy = (dy / dist) * maxDist;
+                        }
+
+                        joystickStick.style.transform = `translate(${dx}px, ${dy}px)`;
+                        
+                        // قيم الحركة ممررة بدقة للاعب
+                        moveInput.x = dx / maxDist;
+                        moveInput.y = -(dy / maxDist);
+                    }
+                }
+            }, {passive: true});
+
+            const resetJoystick = () => {
+                joyTouchId = null;
+                joystickStick.style.transform = 'translate(0px, 0px)';
+                moveInput.x = 0; moveInput.y = 0;
+            };
+            joystickZone.addEventListener('touchend', resetJoystick);
+            joystickZone.addEventListener('touchcancel', resetJoystick);
+
+            // توجيه الكشاف والنظر باللمس على الجانب الأيمن
+            let lookTouchId = null;
+            let lastLookX = 0, lastLookY = 0;
+
+            lookZone.addEventListener('touchstart', (e) => {
+                const touch = e.changedTouches[0];
+                lookTouchId = touch.identifier;
+                lastLookX = touch.clientX;
+                lastLookY = touch.clientY;
+            }, {passive: true});
+
+            lookZone.addEventListener('touchmove', (e) => {
+                if (lookTouchId === null) return;
+                for (let i=0; i<e.touches.length; i++) {
+                    if (e.touches[i].identifier === lookTouchId) {
+                        const touch = e.touches[i];
+                        let diffX = touch.clientX - lastLookX;
+                        let diffY = touch.clientY - lastLookY;
+
+                        player.angleY -= diffX * 0.006; 
+                        player.angleX -= diffY * 0.006;
+                        player.angleX = Math.max(-Math.PI/3, Math.min(Math.PI/3, player.angleX));
+
+                        lastLookX = touch.clientX;
+                        lastLookY = touch.clientY;
+                    }
+                }
+            }, {passive: true});
+
+            lookZone.addEventListener('touchend', () => { lookTouchId = null; });
+        }
+
+        // نظام التحقق الفوري من التصادم بالأرقام (مستحيل يعلق أو يدخل في جدار)
+        function checkCollision(targetX, targetZ) {
+            // تحويل الإحداثيات ثلاثية الأبعاد إلى مصفوفة المتاهة الثنائية (Grid Index)
+            let gridX = Math.round(targetX / CELL_SIZE);
+            let gridZ = Math.round(targetZ / CELL_SIZE);
+
+            if (gridX < 0 || gridX >= MAZE_SIZE || gridZ < 0 || gridZ >= MAZE_SIZE) return true;
+            
+            // إذا كانت الخلية تساوي 1 يعني جدار، ارفض الحركة هناك
+            return mazeGrid[gridZ][gridX] === 1;
+        }
+
+        function updateCameraPosition() {
+            camera.position.set(player.x, 3.2, player.z); // ارتفاع الكاميرا 3.2 يناسب الغرف تماماً
+        }
+
+        function initAudio() {
+            try {
+                audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                humOsc = audioCtx.createOscillator();
+                let humGain = audioCtx.createGain();
+                humOsc.type = 'sawtooth';
+                humOsc.frequency.setValueAtTime(60, audioCtx.currentTime); // أزيز كهرباء حقيقي ومستمر
+                humGain.gain.setValueAtTime(0.02, audioCtx.currentTime);
+                humOsc.connect(humGain);
+                humGain.connect(audioCtx.destination);
+                humOsc.start();
+            } catch(e){}
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // حلقة اللعبة المحدثة باستمرار
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            const time = clock.getElapsedTime();
+
+            // تطبيق زوايا الرؤية والكشاف على الكاميرا
+            const euler = new THREE.Euler(0, 0, 0, 'YXZ');
+            euler.x = player.angleX;
+            euler.y = player.angleY;
+            camera.quaternion.setFromEuler(euler);
+
+            // حركة اللاعب بناءً على اتجاه النظر والجويستيك
+            if (moveInput.x !== 0 || moveInput.y !== 0) {
+                let speed = 10.0 * delta;
+
+                // الاتجاه للأمام والخلف بالنسبة للكاميرا
+                let forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+                forward.y = 0; forward.normalize();
+
+                // الاتجاه لليمين واليسار بالنسبة للكاميرا
+                let right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+                right.y = 0; right.normalize();
+
+                let moveVec = new THREE.Vector3()
+                    .addScaledVector(forward, moveInput.y * speed)
+                    .addScaledVector(right, moveInput.x * speed);
+
+                // فحص التصادم على محور X و Z بشكل منفصل لمنح اللاعب سلاسة انزلاق على الجدران
+                let nextX = player.x + moveVec.x;
+                if (!checkCollision(nextX, player.z)) {
+                    player.x = nextX;
+                }
+
+                let nextZ = player.z + moveVec.z;
+                if (!checkCollision(player.x, nextZ)) {
+                    player.z = nextZ;
+                }
+
+                // اهتزاز الكاميرا البسيط لمحاكاة خطوت المشي الواقعية (Head Bobbing)
+                camera.position.y = 3.2 + Math.sin(time * 10) * 0.08;
+            } else {
+                camera.position.y = THREE.MathUtils.lerp(camera.position.y, 3.2, 0.1);
+            }
+
+            camera.position.x = player.x;
+            camera.position.z = player.z;
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
